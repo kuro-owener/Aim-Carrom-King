@@ -81,7 +81,8 @@
   .game-card.active .g-name { color: var(--c-gold); }
   .card { background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 14px; margin-bottom: 12px; border-top: 2px solid var(--c-gold); }
   .card-hd { font-size: 13px; font-weight: 800; margin-bottom: 11px; color: var(--c-gold); display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 6px; }
-  .grid-compact { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 9px; }
+  .sub-hd { font-size: 11px; font-weight: 800; color: var(--c-blue); text-transform: uppercase; letter-spacing: 0.5px; margin: 12px 0 6px; padding-top: 8px; border-top: 1px solid var(--border); }
+  .grid-compact { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 9px; }
   .qr-panel { margin-top: 12px; background: var(--surface); border: 1.5px solid var(--c-gold); border-radius: 12px; padding: 14px; text-align: center; display: none; }
   .qr-box { background: #fff; padding: 10px; border-radius: 12px; display: inline-block; margin: 8px 0; }
   .qr-box img { width: 190px; height: 190px; display: block; }
@@ -264,11 +265,20 @@
     <div id="tabSettings" class="sec">
       <div class="card"><div class="card-hd"><span>FamPay UPI ID (For Auto-QR)</span></div><div class="fg"><label>UPI ID</label><input type="text" id="setUpiId" class="fc" placeholder="sohelseller@fam"></div><button class="btn btn-gold" onclick="saveUpiSettings()">Save UPI ID</button></div>
       <div class="card">
-        <div class="card-hd"><span>1. Only Auto Play — Prices (₹)</span></div>
-        <div class="grid-compact" id="pricingAutoPlay"></div>
-        <div class="card-hd" style="margin-top:14px;"><span>2. Auto Play & Auto Queue — Prices (₹)</span></div>
-        <div class="grid-compact" id="pricingAutoQueue"></div>
-        <button class="btn btn-gold" style="margin-top:8px;" onclick="savePricing()">Save Both Mode Prices</button>
+        <div class="card-hd"><span>Carrom Pool — Game Prices (₹)</span></div>
+        <div class="sub-hd">1. Carrom Pool — Only Auto Play</div>
+        <div class="grid-compact" id="pr_cp_ap"></div>
+        <div class="sub-hd">2. Carrom Pool — Auto Play & Auto Queue</div>
+        <div class="grid-compact" id="pr_cp_aq"></div>
+        <button class="btn btn-gold" style="margin-top:8px;" onclick="savePricing()">Save All Game & Mode Prices</button>
+      </div>
+      <div class="card">
+        <div class="card-hd"><span>8 Ball Pool — Game Prices (₹)</span></div>
+        <div class="sub-hd">1. 8 Ball Pool — Only Auto Play</div>
+        <div class="grid-compact" id="pr_8b_ap"></div>
+        <div class="sub-hd">2. 8 Ball Pool — Auto Play & Auto Queue</div>
+        <div class="grid-compact" id="pr_8b_aq"></div>
+        <button class="btn btn-gold" style="margin-top:8px;" onclick="savePricing()">Save All Game & Mode Prices</button>
       </div>
       <div class="card"><div class="card-hd"><span>Admin Login Credentials</span></div><div class="grid-compact"><div class="fg"><label>Admin ID</label><input type="text" id="setAdminId" class="fc"></div><div class="fg"><label>Admin Password</label><input type="text" id="setAdminPass" class="fc"></div></div><button class="btn btn-gold" onclick="saveAdminCreds()">Update Admin Login</button></div>
     </div>
@@ -280,19 +290,28 @@
   const DB_NODE = "aim_carrom_king";
   const DURATIONS = ['7', '15', '30', '90'];
   const DUR_LABELS = { '7': '7 Days', '15': '15 Days', '30': '30 Days', '90': '90 Days' };
-  const DEFAULT_MODE_PRICES = {
-    'Only Auto Play': { '7': 150, '15': 250, '30': 400, '90': 900 },
-    'Auto Play & Auto Queue': { '7': 200, '15': 350, '30': 550, '90': 1200 }
+
+  const DEFAULT_GAME_PRICES = {
+    'Carrom Pool': {
+      'Only Auto Play': { '7': 150, '15': 250, '30': 400, '90': 900 },
+      'Auto Play & Auto Queue': { '7': 200, '15': 350, '30': 550, '90': 1200 }
+    },
+    '8 Ball Pool': {
+      'Only Auto Play': { '7': 160, '15': 270, '30': 450, '90': 1000 },
+      'Auto Play & Auto Queue': { '7': 220, '15': 380, '30': 600, '90': 1300 }
+    }
   };
+
   const DEFAULT_STATE = {
     admin: { id: 'soheladmin', pass: 'skadmin' },
     upiId: 'sohelseller@fam',
-    modePrices: JSON.parse(JSON.stringify(DEFAULT_MODE_PRICES)),
-    resellers: [], keys: [], payments: [], usedUtrs: [], v3: true
+    gamePrices: JSON.parse(JSON.stringify(DEFAULT_GAME_PRICES)),
+    resellers: [], keys: [], payments: [], usedUtrs: [], v4: true
   };
-  let state = JSON.parse(localStorage.getItem('ack_db_v3')) || JSON.parse(JSON.stringify(DEFAULT_STATE));
-  let session = JSON.parse(sessionStorage.getItem('ack_sess_v3')) || null;
-  let selectedGame = 'Carrom Pool', currentGameFilter = 'all', currentDurFilter = 'all', activeDirectOrderId = null, activeWalletOrderId = null, pollTimer = null;
+
+  let state = JSON.parse(localStorage.getItem('ack_db_v4')) || JSON.parse(JSON.stringify(DEFAULT_STATE));
+  let session = JSON.parse(sessionStorage.getItem('ack_sess_v4')) || null;
+  let selectedGame = 'Carrom Pool', currentGameFilter = 'all', currentDurFilter = 'all', currentTab = 'tabGen', activeDirectOrderId = null, activeWalletOrderId = null, pollTimer = null, isSaving = false;
 
   function normalizeState() {
     if (!Array.isArray(state.resellers)) state.resellers = [];
@@ -301,15 +320,20 @@
     if (!Array.isArray(state.usedUtrs)) state.usedUtrs = [];
     if (!state.admin) state.admin = { id: 'soheladmin', pass: 'skadmin' };
     if (!state.upiId) state.upiId = 'sohelseller@fam';
-    if (!state.modePrices) state.modePrices = JSON.parse(JSON.stringify(DEFAULT_MODE_PRICES));
-    if (!state.modePrices['Only Auto Play']) state.modePrices['Only Auto Play'] = { ...DEFAULT_MODE_PRICES['Only Auto Play'] };
-    if (!state.modePrices['Auto Play & Auto Queue']) state.modePrices['Auto Play & Auto Queue'] = { ...DEFAULT_MODE_PRICES['Auto Play & Auto Queue'] };
+    if (!state.gamePrices) state.gamePrices = JSON.parse(JSON.stringify(DEFAULT_GAME_PRICES));
+    ['Carrom Pool', '8 Ball Pool'].forEach(g => {
+      if (!state.gamePrices[g]) state.gamePrices[g] = JSON.parse(JSON.stringify(DEFAULT_GAME_PRICES[g]));
+      ['Only Auto Play', 'Auto Play & Auto Queue'].forEach(m => {
+        if (!state.gamePrices[g][m]) state.gamePrices[g][m] = { ...DEFAULT_GAME_PRICES[g][m] };
+      });
+    });
   }
   normalizeState();
 
-  function getUnitPrice(mode, dur) {
-    const m = state.modePrices[mode] || state.modePrices['Only Auto Play'];
-    return Number(m[dur]) || 0;
+  function getUnitPrice(game, mode, dur) {
+    const gObj = state.gamePrices[game] || state.gamePrices['Carrom Pool'];
+    const mObj = gObj[mode] || gObj['Only Auto Play'];
+    return Number(mObj[dur]) || 0;
   }
 
   function parseFamPayLogs(rawLogs) {
@@ -367,24 +391,28 @@
   }
 
   async function syncFromCloud(manual = false) {
+    if (isSaving && !manual) return false;
     const baseUrl = EMBEDDED_FIREBASE_URL.replace(/\/+$/, '');
     const badge = document.getElementById('loginSyncBadge');
     try {
       const res = await fetch(`${baseUrl}/${DB_NODE}.json?t=${Date.now()}`);
       if (!res.ok) throw new Error('HTTP ' + res.status);
       const remote = await res.json();
-      if (remote && typeof remote === 'object' && remote.v3 === true) {
+      if (remote && typeof remote === 'object' && remote.v4 === true) {
         state = { ...JSON.parse(JSON.stringify(DEFAULT_STATE)), ...remote };
         normalizeState();
-        localStorage.setItem('ack_db_v3', JSON.stringify(state));
+        localStorage.setItem('ack_db_v4', JSON.stringify(state));
       } else {
         state = JSON.parse(JSON.stringify(DEFAULT_STATE));
-        localStorage.setItem('ack_db_v3', JSON.stringify(state));
+        localStorage.setItem('ack_db_v4', JSON.stringify(state));
         await pushToCloud();
       }
       await runAutoMatcher(false);
       if (badge) { badge.className = 'sync-pill'; badge.textContent = '● Cloud & FamPay Auto-Verify Live'; }
-      if (session) { checkActiveOrderCompletion(); refreshUI(); }
+      if (session) {
+        checkActiveOrderCompletion();
+        refreshUI(manual);
+      }
       if (manual) showToast('Cloud Synced!');
       return true;
     } catch (err) {
@@ -396,30 +424,38 @@
 
   async function pushToCloud() {
     const baseUrl = EMBEDDED_FIREBASE_URL.replace(/\/+$/, '');
+    isSaving = true;
     try {
-      state.v3 = true;
+      state.v4 = true;
       await fetch(`${baseUrl}/${DB_NODE}.json`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(state) });
     } catch (e) {}
+    isSaving = false;
   }
 
-  async function saveState() { normalizeState(); localStorage.setItem('ack_db_v3', JSON.stringify(state)); refreshUI(); await pushToCloud(); }
+  async function saveState() {
+    normalizeState();
+    localStorage.setItem('ack_db_v4', JSON.stringify(state));
+    refreshUI(true);
+    await pushToCloud();
+  }
+
   function showToast(msg) { const t = document.getElementById('toast'); t.textContent = msg; t.style.display = 'block'; clearTimeout(window._t); window._t = setTimeout(() => { t.style.display = 'none'; }, 2600); }
 
   document.getElementById('loginForm').addEventListener('submit', async function(e) {
     e.preventDefault();
     const btn = document.getElementById('btnLogin');
     btn.disabled = true; btn.textContent = 'Checking Cloud...';
-    await syncFromCloud(false);
+    await syncFromCloud(true);
     btn.disabled = false; btn.textContent = 'Login to Aim Carrom King';
     const u = document.getElementById('loginUser').value.trim(), p = document.getElementById('loginPass').value.trim();
-    if (u === state.admin.id && p === state.admin.pass) { session = { role: 'admin', id: u }; sessionStorage.setItem('ack_sess_v3', JSON.stringify(session)); initApp(); return; }
+    if (u === state.admin.id && p === state.admin.pass) { session = { role: 'admin', id: u }; sessionStorage.setItem('ack_sess_v4', JSON.stringify(session)); initApp(); return; }
     const res = state.resellers.find(r => r.id === u && r.pass === p);
     if (!res) { showToast('Invalid User ID or Password!'); return; }
     if (res.banned) { showToast('Account BANNED by Admin!'); return; }
-    session = { role: 'reseller', id: res.id }; sessionStorage.setItem('ack_sess_v3', JSON.stringify(session)); initApp();
+    session = { role: 'reseller', id: res.id }; sessionStorage.setItem('ack_sess_v4', JSON.stringify(session)); initApp();
   });
 
-  function logout() { session = null; clearInterval(pollTimer); sessionStorage.removeItem('ack_sess_v3'); document.getElementById('loginUser').value = ''; document.getElementById('loginPass').value = ''; document.getElementById('appShell').style.display = 'none'; document.getElementById('loginScreen').style.display = 'flex'; }
+  function logout() { session = null; clearInterval(pollTimer); sessionStorage.removeItem('ack_sess_v4'); document.getElementById('loginUser').value = ''; document.getElementById('loginPass').value = ''; document.getElementById('appShell').style.display = 'none'; document.getElementById('loginScreen').style.display = 'flex'; }
 
   function initApp() {
     if (!session) return;
@@ -433,16 +469,20 @@
     document.getElementById('btnPayDirectQr').style.display = isAdmin ? 'none' : 'inline-flex';
     document.getElementById('btnWalletGen').textContent = isAdmin ? 'Generate Key(s) Instantly' : 'Buy Using Wallet Balance';
     clearInterval(pollTimer);
-    pollTimer = setInterval(() => { if (session) syncFromCloud(false); }, 5000);
-    refreshUI();
+    pollTimer = setInterval(() => {
+      if (session && currentTab !== 'tabSettings') syncFromCloud(false);
+    }, 6000);
+    refreshUI(true);
   }
 
   function switchTab(tabId, btn) {
     if (session.role !== 'admin' && (tabId === 'tabResellers' || tabId === 'tabSettings')) return;
+    currentTab = tabId;
     document.querySelectorAll('.sec').forEach(s => s.classList.remove('active'));
     document.querySelectorAll('.nav-pill').forEach(b => b.classList.remove('active'));
     document.getElementById(tabId).classList.add('active');
     if (btn) btn.classList.add('active');
+    if (tabId === 'tabSettings') renderSettings();
   }
 
   function selectGame(gName, el) { selectedGame = gName; document.querySelectorAll('.game-card').forEach(c => c.classList.remove('active')); el.classList.add('active'); updateCostPreview(); }
@@ -451,7 +491,7 @@
     const mode = document.getElementById('keyMode').value;
     const dur = document.getElementById('keyDuration').value;
     const qty = Math.min(20, Math.max(1, parseInt(document.getElementById('keyQty').value) || 1));
-    const unit = getUnitPrice(mode, dur);
+    const unit = getUnitPrice(selectedGame, mode, dur);
     const total = unit * qty;
     document.getElementById('genCostHint').textContent = `${selectedGame} • ${mode} • ₹${unit}/key • Total: ₹${total}`;
     if (session && session.role === 'reseller') document.getElementById('btnPayDirectQr').textContent = `Pay ₹${total} Fixed QR & Get Key`;
@@ -462,7 +502,7 @@
     const mode = document.getElementById('keyMode').value;
     const dur = document.getElementById('keyDuration').value;
     const qty = Math.min(20, Math.max(1, parseInt(document.getElementById('keyQty').value) || 1));
-    const total = getUnitPrice(mode, dur) * qty;
+    const total = getUnitPrice(selectedGame, mode, dur) * qty;
     if (total <= 0) { showToast('Invalid price!'); return; }
     const { upiUrl, qrUrl } = buildUpiQr(total, `${selectedGame} ${dur}D x${qty}`);
     document.getElementById('directQrTitle').textContent = `Scan & Pay ₹${total} (${selectedGame} • ${mode} • ${DUR_LABELS[dur]} x${qty})`;
@@ -474,10 +514,10 @@
     const utr = document.getElementById('directUtrInput').value.trim();
     if (!/^[0-9]{12}$/.test(utr)) { showToast('Enter exact 12-digit UPI UTR number!'); return; }
     if (state.usedUtrs.includes(utr) || state.payments.some(p => p.utr === utr)) { showToast('This UTR is already used or pending!'); return; }
-    const dur = document.getElementById('keyDuration').value, dev = document.getElementById('keyDevices').value, mode = document.getElementById('keyMode').value, qty = Math.min(20, Math.max(1, parseInt(document.getElementById('keyQty').value) || 1)), note = document.getElementById('keyNote').value.trim(), total = getUnitPrice(mode, dur) * qty, orderId = 'ORD_' + Date.now();
+    const dur = document.getElementById('keyDuration').value, dev = document.getElementById('keyDevices').value, mode = document.getElementById('keyMode').value, qty = Math.min(20, Math.max(1, parseInt(document.getElementById('keyQty').value) || 1)), note = document.getElementById('keyNote').value.trim(), total = getUnitPrice(selectedGame, mode, dur) * qty, orderId = 'ORD_' + Date.now();
     activeDirectOrderId = orderId;
     state.payments.unshift({ id: orderId, resellerId: session.id, type: 'direct_key', game: selectedGame, mode, duration: dur, devices: dev, qty, note, amount: total, utr, status: 'pending', createdAt: new Date().toLocaleString('en-IN') });
-    document.getElementById('directVerifyBox').style.display = 'block'; document.getElementById('directVerifyStatus').textContent = '● Verifying with FamPay... (Auto-checks every 5s)';
+    document.getElementById('directVerifyBox').style.display = 'block'; document.getElementById('directVerifyStatus').textContent = '● Verifying with FamPay... (Auto-checks every 6s)';
     await saveState(); await syncFromCloud(false);
   }
 
@@ -523,7 +563,7 @@
     if (session.role === 'reseller') {
       const r = state.resellers.find(x => x.id === session.id);
       if (!r || r.banned) { logout(); return; }
-      const totalCost = getUnitPrice(mode, dur) * qty;
+      const totalCost = getUnitPrice(selectedGame, mode, dur) * qty;
       if ((Number(r.balance) || 0) < totalCost) { showToast(`Insufficient Balance! Need ₹${totalCost}`); return; }
       r.balance -= totalCost; isAct = !!r.activated;
     }
@@ -554,17 +594,21 @@
   async function savePricing() {
     if (session.role !== 'admin') return;
     DURATIONS.forEach(d => {
-      const v1 = parseInt(document.getElementById('rate_ap_' + d).value);
-      const v2 = parseInt(document.getElementById('rate_aq_' + d).value);
-      if (!isNaN(v1) && v1 >= 0) state.modePrices['Only Auto Play'][d] = v1;
-      if (!isNaN(v2) && v2 >= 0) state.modePrices['Auto Play & Auto Queue'][d] = v2;
+      const cp1 = parseInt(document.getElementById('cp_ap_' + d).value);
+      const cp2 = parseInt(document.getElementById('cp_aq_' + d).value);
+      const b81 = parseInt(document.getElementById('b8_ap_' + d).value);
+      const b82 = parseInt(document.getElementById('b8_aq_' + d).value);
+      if (!isNaN(cp1) && cp1 >= 0) state.gamePrices['Carrom Pool']['Only Auto Play'][d] = cp1;
+      if (!isNaN(cp2) && cp2 >= 0) state.gamePrices['Carrom Pool']['Auto Play & Auto Queue'][d] = cp2;
+      if (!isNaN(b81) && b81 >= 0) state.gamePrices['8 Ball Pool']['Only Auto Play'][d] = b81;
+      if (!isNaN(b82) && b82 >= 0) state.gamePrices['8 Ball Pool']['Auto Play & Auto Queue'][d] = b82;
     });
     await saveState();
-    showToast('Both Mode Prices Saved!');
+    showToast('All Game & Mode Prices Saved!');
   }
-  async function saveAdminCreds() { if (session.role !== 'admin') return; const id = document.getElementById('setAdminId').value.trim(), pass = document.getElementById('setAdminPass').value.trim(); if (id && pass) { state.admin = { id, pass }; session.id = id; sessionStorage.setItem('ack_sess_v3', JSON.stringify(session)); await saveState(); showToast('Admin Login Updated!'); } }
+  async function saveAdminCreds() { if (session.role !== 'admin') return; const id = document.getElementById('setAdminId').value.trim(), pass = document.getElementById('setAdminPass').value.trim(); if (id && pass) { state.admin = { id, pass }; session.id = id; sessionStorage.setItem('ack_sess_v4', JSON.stringify(session)); await saveState(); showToast('Admin Login Updated!'); } }
 
-  function refreshUI() {
+  function refreshUI(forceSettings = false) {
     if (!session) return;
     const isAdmin = session.role === 'admin', banner = document.getElementById('resellerStatusBanner');
     if (isAdmin) { document.getElementById('balanceDisplay').textContent = '∞'; banner.style.display = 'none'; }
@@ -587,7 +631,11 @@
     document.getElementById('gcnt-8 Ball Pool').textContent = visibleKeys.filter(k => k.game === '8 Ball Pool').length;
     document.getElementById('cnt-all').textContent = visibleKeys.length;
     DURATIONS.forEach(d => { document.getElementById('cnt-' + d).textContent = visibleKeys.filter(k => k.duration === d).length; });
-    renderKeysTable(); renderPaymentsTable(); if (isAdmin) { renderResellersTable(); renderSettings(); }
+    renderKeysTable(); renderPaymentsTable();
+    if (isAdmin) {
+      renderResellersTable();
+      if (forceSettings && currentTab !== 'tabSettings') renderSettings();
+    }
   }
 
   function renderKeysTable() {
@@ -624,12 +672,16 @@
   }
 
   function renderSettings() {
-    document.getElementById('setUpiId').value = state.upiId; document.getElementById('setAdminId').value = state.admin.id; document.getElementById('setAdminPass').value = state.admin.pass;
-    document.getElementById('pricingAutoPlay').innerHTML = DURATIONS.map(d => `<div class="fg"><label>${DUR_LABELS[d]} (₹)</label><input type="number" id="rate_ap_${d}" class="fc" value="${getUnitPrice('Only Auto Play', d)}"></div>`).join('');
-    document.getElementById('pricingAutoQueue').innerHTML = DURATIONS.map(d => `<div class="fg"><label>${DUR_LABELS[d]} (₹)</label><input type="number" id="rate_aq_${d}" class="fc" value="${getUnitPrice('Auto Play & Auto Queue', d)}"></div>`).join('');
+    document.getElementById('setUpiId').value = state.upiId;
+    document.getElementById('setAdminId').value = state.admin.id;
+    document.getElementById('setAdminPass').value = state.admin.pass;
+    document.getElementById('pr_cp_ap').innerHTML = DURATIONS.map(d => `<div class="fg"><label>${DUR_LABELS[d]} (₹)</label><input type="number" id="cp_ap_${d}" class="fc" value="${getUnitPrice('Carrom Pool', 'Only Auto Play', d)}"></div>`).join('');
+    document.getElementById('pr_cp_aq').innerHTML = DURATIONS.map(d => `<div class="fg"><label>${DUR_LABELS[d]} (₹)</label><input type="number" id="cp_aq_${d}" class="fc" value="${getUnitPrice('Carrom Pool', 'Auto Play & Auto Queue', d)}"></div>`).join('');
+    document.getElementById('pr_8b_ap').innerHTML = DURATIONS.map(d => `<div class="fg"><label>${DUR_LABELS[d]} (₹)</label><input type="number" id="b8_ap_${d}" class="fc" value="${getUnitPrice('8 Ball Pool', 'Only Auto Play', d)}"></div>`).join('');
+    document.getElementById('pr_8b_aq').innerHTML = DURATIONS.map(d => `<div class="fg"><label>${DUR_LABELS[d]} (₹)</label><input type="number" id="b8_aq_${d}" class="fc" value="${getUnitPrice('8 Ball Pool', 'Auto Play & Auto Queue', d)}"></div>`).join('');
   }
 
-  syncFromCloud(false).then(() => { if (session) initApp(); });
+  syncFromCloud(true).then(() => { if (session) initApp(); });
 </script>
 </body>
 </html>
